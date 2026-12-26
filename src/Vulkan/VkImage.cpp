@@ -34,6 +34,9 @@
 #ifdef __OHOS__
 #	include <algorithm>
 #	include <sys/mman.h>
+#	if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+#		include "VkDeviceMemoryExternalOhos.hpp"
+#	endif
 #endif
 
 #include <cstring>
@@ -162,6 +165,20 @@ VkFormat GetImageFormat(const VkImageCreateInfo *pCreateInfo)
 			break;
 #endif
 #ifdef __OHOS__
+#	if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		case VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_OHOS:
+			{
+				const VkExternalFormatOHOS *externalFormatOhos = reinterpret_cast<const VkExternalFormatOHOS *>(nextInfo);
+				if(externalFormatOhos->externalFormat == 0)
+				{
+					break;
+				}
+				const VkFormat correspondingVkFormat = OhosNativeBufferExternalMemory::GetVkFormatFromOhosFormat(static_cast<int32_t>(externalFormatOhos->externalFormat));
+				ASSERT(pCreateInfo->format == VK_FORMAT_UNDEFINED || pCreateInfo->format == correspondingVkFormat);
+				return correspondingVkFormat;
+			}
+			break;
+#	endif
 		case VK_STRUCTURE_TYPE_NATIVE_BUFFER_OHOS:
 			break;
 		case VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGE_CREATE_INFO_OHOS:
@@ -258,6 +275,13 @@ void Image::getMemoryRequirements(VkMemoryRequirements2 *pMemoryRequirements) co
 				device->getRequirements(requirements);
 #if SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER
 				if(getSupportedExternalMemoryHandleTypes() == VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID)
+				{
+					requirements->prefersDedicatedAllocation = VK_TRUE;
+					requirements->requiresDedicatedAllocation = VK_TRUE;
+				}
+#endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+				if((getSupportedExternalMemoryHandleTypes() & VK_EXTERNAL_MEMORY_HANDLE_TYPE_OH_NATIVE_BUFFER_BIT_OHOS) != 0)
 				{
 					requirements->prefersDedicatedAllocation = VK_TRUE;
 					requirements->requiresDedicatedAllocation = VK_TRUE;

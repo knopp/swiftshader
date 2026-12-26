@@ -120,6 +120,9 @@ static_assert(MAX_MEMORY_ALLOCATION_SIZE <= 0x80000000ull, "maxMemoryAllocationS
 #elif defined(__ANDROID__)
 #	define SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD 1
 #endif
+#if defined(__OHOS__)
+#	define SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER 1
+#endif
 #if defined(__APPLE__)
 #	define SWIFTSHADER_EXTERNAL_MEMORY_OPAQUE_FD 1
 #endif

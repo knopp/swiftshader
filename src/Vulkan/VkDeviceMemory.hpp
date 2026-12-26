@@ -37,6 +37,11 @@ public:
 #endif
 #if SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER
 		const VkImportAndroidHardwareBufferInfoANDROID *importAndroidHardwareBufferInfo = nullptr;
+#endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		const VkImportNativeBufferInfoOHOS *importOhosNativeBufferInfo = nullptr;
+#endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER || SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
 		const VkMemoryDedicatedAllocateInfo *dedicatedAllocateInfo = nullptr;
 #endif
 #if VK_USE_PLATFORM_FUCHSIA
@@ -71,6 +76,11 @@ public:
 #if SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER
 	virtual VkResult exportAndroidHardwareBuffer(struct AHardwareBuffer **pAhb) const;
 	static VkResult GetAndroidHardwareBufferProperties(VkDevice &device, const struct AHardwareBuffer *buffer, VkAndroidHardwareBufferPropertiesANDROID *pProperties);
+#endif
+
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+	virtual VkResult exportOhosNativeBuffer(struct OH_NativeBuffer **pBuffer) const;
+	static VkResult GetOhosNativeBufferProperties(VkDevice &device, const struct OH_NativeBuffer *buffer, VkNativeBufferPropertiesOHOS *pProperties);
 #endif
 
 #if VK_USE_PLATFORM_FUCHSIA

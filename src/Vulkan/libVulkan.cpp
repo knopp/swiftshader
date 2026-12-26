@@ -85,6 +85,9 @@
 #	include "VkOhosNativeBuffer.hpp"
 #	include <poll.h>
 #	include <unistd.h>
+#	if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+#		include "VkDeviceMemoryExternalOhos.hpp"
+#	endif
 #endif
 
 #ifdef __ANDROID__
@@ -400,6 +403,9 @@ static const ExtensionProperties deviceExtensionProperties[] = {
 #endif
 #if SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER
 	{ { VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_SPEC_VERSION } },
+#endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+	{ { VK_OHOS_EXTERNAL_MEMORY_EXTENSION_NAME, VK_OHOS_EXTERNAL_MEMORY_SPEC_VERSION } },
 #endif
 #if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
 	{ { VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_SPEC_VERSION } },
@@ -1579,6 +1585,24 @@ VKAPI_ATTR VkResult VKAPI_CALL vkGetAndroidHardwareBufferPropertiesANDROID(VkDev
 }
 #endif  // SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER
 
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+VKAPI_ATTR VkResult VKAPI_CALL vkGetMemoryNativeBufferOHOS(VkDevice device, const VkMemoryGetNativeBufferInfoOHOS *pInfo, struct OH_NativeBuffer **pBuffer)
+{
+	TRACE("(VkDevice device = %p, const VkMemoryGetNativeBufferInfoOHOS *pInfo = %p, struct OH_NativeBuffer **pBuffer = %p)",
+	      device, pInfo, pBuffer);
+
+	return vk::Cast(pInfo->memory)->exportOhosNativeBuffer(pBuffer);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkGetNativeBufferPropertiesOHOS(VkDevice device, const struct OH_NativeBuffer *buffer, VkNativeBufferPropertiesOHOS *pProperties)
+{
+	TRACE("(VkDevice device = %p, const struct OH_NativeBuffer *buffer = %p, VkNativeBufferPropertiesOHOS *pProperties = %p)",
+	      device, buffer, pProperties);
+
+	return vk::DeviceMemory::GetOhosNativeBufferProperties(device, buffer, pProperties);
+}
+#endif  // SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+
 VKAPI_ATTR VkResult VKAPI_CALL vkMapMemory(VkDevice device, VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size, VkMemoryMapFlags flags, void **ppData)
 {
 	TRACE("(VkDevice device = %p, VkDeviceMemory memory = %p, VkDeviceSize offset = %d, VkDeviceSize size = %d, VkMemoryMapFlags flags = %d, void** ppData = %p)",
@@ -2146,6 +2170,13 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImage(VkDevice device, const VkImageCreat
 				swapchainImage = true;
 			}
 			break;
+#	if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		case VK_STRUCTURE_TYPE_NATIVE_BUFFER_USAGE_OHOS:
+			break;
+		case VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_OHOS:
+			// Do nothing. Should be handled by vk::Image::Create()
+			break;
+#	endif
 #endif
 		case VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO:
 			// Do nothing. Should be handled by vk::Image::Create()
@@ -2318,6 +2349,10 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImageView(VkDevice device, const VkImageV
 			// TODO(b/218318109): Part of the VK_EXT_image_view_min_lod extension, which we don't support.
 			// Remove when https://gitlab.khronos.org/Tracker/vk-gl-cts/-/issues/3094#note_348979 has been fixed.
 			break;
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		case VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_OHOS:
+			break;
+#endif
 		default:
 			UNSUPPORTED("pCreateInfo->pNext sType = %s", vk::Stringify(extensionCreateInfo->sType).c_str());
 			break;
@@ -2600,6 +2635,10 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateSampler(VkDevice device, const VkSamplerC
 				borderColor = borderColorInfo->customBorderColor;
 			}
 			break;
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		case VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_OHOS:
+			break;
+#endif
 		default:
 			UNSUPPORTED("pCreateInfo->pNext sType = %s", vk::Stringify(extensionCreateInfo->sType).c_str());
 			break;
@@ -4269,6 +4308,9 @@ VKAPI_ATTR VkResult VKAPI_CALL vkGetPhysicalDeviceImageFormatProperties2(VkPhysi
 #ifdef __ANDROID__
 	bool hasAHBUsage = false;
 #endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+	bool hasOhosNativeBufferUsage = false;
+#endif
 
 	while(extensionProperties)
 	{
@@ -4309,6 +4351,15 @@ VKAPI_ATTR VkResult VKAPI_CALL vkGetPhysicalDeviceImageFormatProperties2(VkPhysi
 			}
 			break;
 #endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		case VK_STRUCTURE_TYPE_NATIVE_BUFFER_USAGE_OHOS:
+			{
+				auto *properties = reinterpret_cast<VkNativeBufferUsageOHOS *>(extensionProperties);
+				vk::Cast(physicalDevice)->getProperties(pImageFormatInfo, properties);
+				hasOhosNativeBufferUsage = true;
+			}
+			break;
+#endif
 		default:
 			UNSUPPORTED("pImageFormatProperties->pNext sType = %s", vk::Stringify(extensionProperties->sType).c_str());
 			break;
@@ -4334,6 +4385,13 @@ VKAPI_ATTR VkResult VKAPI_CALL vkGetPhysicalDeviceImageFormatProperties2(VkPhysi
 	if(hasAHBUsage)
 	{
 		// AHardwareBuffer_lock may only be called with a single layer.
+		pImageFormatProperties->imageFormatProperties.maxArrayLayers = 1;
+		pImageFormatProperties->imageFormatProperties.maxMipLevels = 1;
+	}
+#endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+	if(hasOhosNativeBufferUsage)
+	{
 		pImageFormatProperties->imageFormatProperties.maxArrayLayers = 1;
 		pImageFormatProperties->imageFormatProperties.maxMipLevels = 1;
 	}
@@ -4455,6 +4513,10 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateSamplerYcbcrConversion(VkDevice device, c
 		{
 #ifdef __ANDROID__
 		case VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID:
+			break;
+#endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		case VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_OHOS:
 			break;
 #endif
 		default:

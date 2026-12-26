@@ -85,6 +85,9 @@ public:
 	void getProperties(VkPhysicalDevicePresentationPropertiesANDROID *properties) const;
 	void getProperties(const VkPhysicalDeviceImageFormatInfo2 *pImageFormatInfo, VkAndroidHardwareBufferUsageANDROID *properties) const;
 #endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+	void getProperties(const VkPhysicalDeviceImageFormatInfo2 *pImageFormatInfo, VkNativeBufferUsageOHOS *properties) const;
+#endif
 	void getProperties(const VkPhysicalDeviceExternalBufferInfo *pExternalBufferInfo, VkExternalBufferProperties *pExternalBufferProperties) const;
 	void getProperties(const VkPhysicalDeviceExternalFenceInfo *pExternalFenceInfo, VkExternalFenceProperties *pExternalFenceProperties) const;
 	void getProperties(const VkPhysicalDeviceExternalSemaphoreInfo *pExternalSemaphoreInfo, VkExternalSemaphoreProperties *pExternalSemaphoreProperties) const;

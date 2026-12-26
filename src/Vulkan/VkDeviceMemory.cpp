@@ -50,11 +50,10 @@ struct OpaqueFdAllocateInfo
 
 		if(extendedAllocationInfo.exportMemoryAllocateInfo)
 		{
-			if(extendedAllocationInfo.exportMemoryAllocateInfo->handleTypes != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT)
+			if((extendedAllocationInfo.exportMemoryAllocateInfo->handleTypes & VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT) != 0)
 			{
-				UNSUPPORTED("VkExportMemoryAllocateInfo::handleTypes %d", int(extendedAllocationInfo.exportMemoryAllocateInfo->handleTypes));
+				exportFd = true;
 			}
-			exportFd = true;
 		}
 	}
 };
@@ -73,6 +72,14 @@ struct OpaqueFdAllocateInfo
 #		include "VkDeviceMemoryExternalAndroid.hpp"
 #	else
 #		error "Missing VK_ANDROID_external_memory_android_hardware_buffer implementation for this platform!"
+#	endif
+#endif
+
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+#	if defined(__OHOS__)
+#		include "VkDeviceMemoryExternalOhos.hpp"
+#	else
+#		error "Missing VK_OHOS_external_memory implementation for this platform!"
 #	endif
 #endif
 
@@ -119,6 +126,12 @@ VkResult DeviceMemory::Allocate(const VkAllocationCallbacks *pAllocator, const V
 	if(AHardwareBufferExternalMemory::SupportsAllocateInfo(extendedAllocationInfo))
 	{
 		return AHardwareBufferExternalMemory::Create(pAllocator, &allocateInfo, pMemory, extendedAllocationInfo, device);
+	}
+#endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+	if(OhosNativeBufferExternalMemory::SupportsAllocateInfo(extendedAllocationInfo))
+	{
+		return OhosNativeBufferExternalMemory::Create(pAllocator, &allocateInfo, pMemory, extendedAllocationInfo, device);
 	}
 #endif
 #if SWIFTSHADER_EXTERNAL_MEMORY_OPAQUE_FD
@@ -180,7 +193,7 @@ VkResult DeviceMemory::ParseAllocationInfo(const VkMemoryAllocateInfo *pAllocate
 			// This can safely be ignored on most platforms, as the Vulkan spec mentions:
 			// "If the pNext chain includes a VkMemoryDedicatedAllocateInfo structure, then that structure
 			//  includes a handle of the sole buffer or image resource that the memory *can* be bound to."
-#if SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER
+#if SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER || SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
 			extendedAllocationInfo->dedicatedAllocateInfo = reinterpret_cast<const VkMemoryDedicatedAllocateInfo *>(allocationInfo);
 #endif
 			break;
@@ -210,6 +223,10 @@ VkResult DeviceMemory::ParseAllocationInfo(const VkMemoryAllocateInfo *pAllocate
 			case VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID:
 				break;
 #endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+			case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OH_NATIVE_BUFFER_BIT_OHOS:
+				break;
+#endif
 #if VK_USE_PLATFORM_FUCHSIA
 			case VK_EXTERNAL_MEMORY_HANDLE_TYPE_ZIRCON_VMO_BIT_FUCHSIA:
 				break;
@@ -224,6 +241,11 @@ VkResult DeviceMemory::ParseAllocationInfo(const VkMemoryAllocateInfo *pAllocate
 			extendedAllocationInfo->importAndroidHardwareBufferInfo = reinterpret_cast<const VkImportAndroidHardwareBufferInfoANDROID *>(allocationInfo);
 			break;
 #endif  // SWIFTSHADER_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+		case VK_STRUCTURE_TYPE_IMPORT_NATIVE_BUFFER_INFO_OHOS:
+			extendedAllocationInfo->importOhosNativeBufferInfo = reinterpret_cast<const VkImportNativeBufferInfoOHOS *>(allocationInfo);
+			break;
+#endif  // SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
 		case VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT:
 			extendedAllocationInfo->importMemoryHostPointerInfo = reinterpret_cast<const VkImportMemoryHostPointerInfoEXT *>(allocationInfo);
 			if((extendedAllocationInfo->importMemoryHostPointerInfo->handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT) &&
@@ -380,6 +402,18 @@ VkResult DeviceMemory::exportAndroidHardwareBuffer(struct AHardwareBuffer **pAhb
 VkResult DeviceMemory::GetAndroidHardwareBufferProperties(VkDevice &ahbDevice, const struct AHardwareBuffer *buffer, VkAndroidHardwareBufferPropertiesANDROID *pProperties)
 {
 	return AHardwareBufferExternalMemory::GetAndroidHardwareBufferProperties(ahbDevice, buffer, pProperties);
+}
+#endif
+
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+VkResult DeviceMemory::exportOhosNativeBuffer(struct OH_NativeBuffer **pBuffer) const
+{
+	return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+}
+
+VkResult DeviceMemory::GetOhosNativeBufferProperties(VkDevice &ohosDevice, const struct OH_NativeBuffer *buffer, VkNativeBufferPropertiesOHOS *pProperties)
+{
+	return OhosNativeBufferExternalMemory::GetOhosNativeBufferProperties(ohosDevice, buffer, pProperties);
 }
 #endif
 

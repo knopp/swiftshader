@@ -727,6 +727,15 @@ static const std::vector<std::pair<const char *, std::unordered_map<std::string,
 	        MAKE_VULKAN_DEVICE_ENTRY(vkGetMemoryAndroidHardwareBufferANDROID),
 	    } },
 #endif
+#if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
+	// VK_OHOS_external_memory
+	{
+	    VK_OHOS_EXTERNAL_MEMORY_EXTENSION_NAME,
+	    {
+	        MAKE_VULKAN_DEVICE_ENTRY(vkGetNativeBufferPropertiesOHOS),
+	        MAKE_VULKAN_DEVICE_ENTRY(vkGetMemoryNativeBufferOHOS),
+	    } },
+#endif
 
 #if VK_USE_PLATFORM_FUCHSIA
 	// VK_FUCHSIA_external_memory
