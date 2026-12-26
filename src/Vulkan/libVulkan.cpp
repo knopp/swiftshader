@@ -407,7 +407,7 @@ static const ExtensionProperties deviceExtensionProperties[] = {
 #if SWIFTSHADER_EXTERNAL_MEMORY_OHOS_NATIVE_BUFFER
 	{ { VK_OHOS_EXTERNAL_MEMORY_EXTENSION_NAME, VK_OHOS_EXTERNAL_MEMORY_SPEC_VERSION } },
 #endif
-#if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD || SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
 	{ { VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME, VK_KHR_EXTERNAL_SEMAPHORE_FD_SPEC_VERSION } },
 #endif
 #if SWIFTSHADER_EXTERNAL_MEMORY_OPAQUE_FD
@@ -1841,20 +1841,29 @@ VKAPI_ATTR void VKAPI_CALL vkDestroySemaphore(VkDevice device, VkSemaphore semap
 	vk::destroy(semaphore, pAllocator);
 }
 
-#if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD || SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
 VKAPI_ATTR VkResult VKAPI_CALL vkGetSemaphoreFdKHR(VkDevice device, const VkSemaphoreGetFdInfoKHR *pGetFdInfo, int *pFd)
 {
 	TRACE("(VkDevice device = %p, const VkSemaphoreGetFdInfoKHR* pGetFdInfo = %p, int* pFd = %p)",
 	      device, static_cast<const void *>(pGetFdInfo), static_cast<void *>(pFd));
 
-	if(pGetFdInfo->handleType != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT)
-	{
-		UNSUPPORTED("pGetFdInfo->handleType %d", int(pGetFdInfo->handleType));
-	}
-
 	auto *sem = vk::DynamicCast<vk::BinarySemaphore>(pGetFdInfo->semaphore);
 	ASSERT(sem != nullptr);
-	return sem->exportFd(pFd);
+
+	switch(pGetFdInfo->handleType)
+	{
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
+	case VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT:
+		return sem->exportFd(pFd);
+#endif
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	case VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT:
+		return sem->exportSyncFd(pFd);
+#endif
+	default:
+		UNSUPPORTED("pGetFdInfo->handleType %d", int(pGetFdInfo->handleType));
+		return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+	}
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL vkImportSemaphoreFdKHR(VkDevice device, const VkImportSemaphoreFdInfoKHR *pImportSemaphoreInfo)
@@ -1862,17 +1871,28 @@ VKAPI_ATTR VkResult VKAPI_CALL vkImportSemaphoreFdKHR(VkDevice device, const VkI
 	TRACE("(VkDevice device = %p, const VkImportSemaphoreFdInfoKHR* pImportSemaphoreInfo = %p",
 	      device, static_cast<const void *>(pImportSemaphoreInfo));
 
-	if(pImportSemaphoreInfo->handleType != VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT)
-	{
-		UNSUPPORTED("pImportSemaphoreInfo->handleType %d", int(pImportSemaphoreInfo->handleType));
-	}
-	bool temporaryImport = (pImportSemaphoreInfo->flags & VK_SEMAPHORE_IMPORT_TEMPORARY_BIT) != 0;
-
 	auto *sem = vk::DynamicCast<vk::BinarySemaphore>(pImportSemaphoreInfo->semaphore);
 	ASSERT(sem != nullptr);
-	return sem->importFd(pImportSemaphoreInfo->fd, temporaryImport);
+
+	switch(pImportSemaphoreInfo->handleType)
+	{
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
+	case VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT:
+		{
+			bool temporaryImport = (pImportSemaphoreInfo->flags & VK_SEMAPHORE_IMPORT_TEMPORARY_BIT) != 0;
+			return sem->importFd(pImportSemaphoreInfo->fd, temporaryImport);
+		}
+#endif
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	case VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT:
+		return sem->importSyncFd(pImportSemaphoreInfo->fd);
+#endif
+	default:
+		UNSUPPORTED("pImportSemaphoreInfo->handleType %d", int(pImportSemaphoreInfo->handleType));
+		return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+	}
 }
-#endif  // SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
+#endif  // SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD || SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
 
 #if VK_USE_PLATFORM_FUCHSIA
 VKAPI_ATTR VkResult VKAPI_CALL vkImportSemaphoreZirconHandleFUCHSIA(

@@ -52,6 +52,18 @@ public:
 		return VK_ERROR_INVALID_EXTERNAL_HANDLE;
 	}
 
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	virtual VkResult importSyncFd(int fd)
+	{
+		return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+	}
+
+	virtual VkResult exportSyncFd(int *pFd)
+	{
+		return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+	}
+#endif
+
 #if VK_USE_PLATFORM_FUCHSIA
 	// For VK_FUCHSIA_external_semaphore
 	virtual VkResult importHandle(zx_handle_t handle)
@@ -79,12 +91,19 @@ public:
 #	include "VkSemaphoreExternalFuchsia.hpp"
 #endif
 
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+#	include "VkSemaphoreExternalSyncFd.hpp"
+#endif
+
 namespace vk {
 
 // The bitmask of all external semaphore handle types supported by this source file.
 static const VkExternalSemaphoreHandleTypeFlags kSupportedTypes =
 #if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
     VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_FD_BIT |
+#endif
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+    VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT |
 #endif
 #if VK_USE_PLATFORM_FUCHSIA
     VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_ZIRCON_EVENT_BIT_FUCHSIA |
@@ -167,7 +186,19 @@ void BinarySemaphore::wait()
 	}
 	else
 	{
-		internal.wait();
+		if(!internal.test())
+		{
+			lock.unlock_no_tsa();
+			internal.wait();
+			lock.lock_no_tsa();
+		}
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+		if(readySyncFd >= 0)
+		{
+			close(readySyncFd);
+			readySyncFd = -1;
+		}
+#endif
 	}
 }
 
@@ -175,6 +206,29 @@ void BinarySemaphore::signal()
 {
 	ASSERT(type == VK_SEMAPHORE_TYPE_BINARY);
 	marl::lock lock(mutex);
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	if(!pendingSyncSignals.empty())
+	{
+		PendingSyncSignal sig = pendingSyncSignals.front();
+		pendingSyncSignals.pop_front();
+		if(sig.hasTimeline)
+		{
+			syncFdTimeline.increment(1);
+		}
+		completedSyncSignals = sig.seq;
+		if(!sig.exported)
+		{
+			if(readySyncFd >= 0)
+			{
+				close(readySyncFd);
+			}
+			readySyncFd = sig.fenceFd;
+			internal.signal();
+		}
+		syncFdDoneCv.notify_all();
+		return;
+	}
+#endif
 	External *ext = tempExternal ? tempExternal : external;
 	if(ext)
 	{
@@ -212,6 +266,23 @@ void BinarySemaphore::destroy(const VkAllocationCallbacks *pAllocator)
 		deallocateExternal(external);
 		external = nullptr;
 	}
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	if(readySyncFd >= 0)
+	{
+		close(readySyncFd);
+		readySyncFd = -1;
+	}
+	for(PendingSyncSignal &sig : pendingSyncSignals)
+	{
+		if(sig.fenceFd >= 0)
+		{
+			close(sig.fenceFd);
+			sig.fenceFd = -1;
+		}
+	}
+	pendingSyncSignals.clear();
+	syncFdTimeline.closeTimeline();
+#endif
 }
 
 size_t BinarySemaphore::ComputeRequiredAllocationSize(const VkSemaphoreCreateInfo *pCreateInfo)
@@ -325,6 +396,94 @@ VkResult BinarySemaphore::exportFd(int *pFd)
 	                     });
 }
 #endif  // SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
+
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+void BinarySemaphore::armSyncFdSignal()
+{
+	marl::lock lock(mutex);
+	PendingSyncSignal sig;
+	sig.seq = ++nextSyncSignalSeq;
+	int fd = syncFdTimeline.createFence("sw_sem");
+	if(fd >= 0)
+	{
+		sig.fenceFd = fd;
+		sig.hasTimeline = true;
+	}
+	pendingSyncSignals.push_back(sig);
+}
+
+VkResult BinarySemaphore::importSyncFd(int fd)
+{
+	return importPayload(
+	    /*temporaryImport=*/true,
+	    [this]() {
+		    return allocateExternal<SyncFdExternalSemaphore>();
+	    },
+	    [fd](External *ext) {
+		    return ext->importSyncFd(fd);
+	    });
+}
+
+VkResult BinarySemaphore::exportSyncFd(int *pFd)
+{
+	if((exportableHandleTypes & VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT) == 0)
+	{
+		TRACE("Cannot export semaphore as sync FD (exportableHandleType = 0x%08X, want 0x%08X)",
+		      exportableHandleTypes,
+		      VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT);
+		return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+	}
+
+	marl::lock lock(mutex);
+
+	if(tempExternal != nullptr)
+	{
+		VkResult result = tempExternal->exportSyncFd(pFd);
+		if(result == VK_SUCCESS)
+		{
+			External *ext = tempExternal;
+			tempExternal = ext->previous;
+			deallocateExternal(ext);
+		}
+		return result;
+	}
+
+	if(!pendingSyncSignals.empty() && !pendingSyncSignals.back().exported)
+	{
+		PendingSyncSignal &sig = pendingSyncSignals.back();
+		sig.exported = true;
+		internal.clear();
+
+		if(sig.hasTimeline && sig.fenceFd >= 0)
+		{
+			*pFd = sig.fenceFd;
+			sig.fenceFd = -1;
+			return VK_SUCCESS;
+		}
+
+		// sw_sync is unavailable: wait until the pending queue submit finishes
+		// rendering and signals this semaphore, then return -1 (already signaled).
+		uint64_t targetSeq = sig.seq;
+		syncFdDoneCv.wait(lock, [&]() NO_THREAD_SAFETY_ANALYSIS {
+			return completedSyncSignals >= targetSeq;
+		});
+		*pFd = -1;
+		return VK_SUCCESS;
+	}
+
+	if(readySyncFd >= 0)
+	{
+		*pFd = readySyncFd;
+		readySyncFd = -1;
+		internal.clear();
+		return VK_SUCCESS;
+	}
+
+	internal.clear();
+	*pFd = -1;
+	return VK_SUCCESS;
+}
+#endif  // SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
 
 #if VK_USE_PLATFORM_FUCHSIA
 VkResult BinarySemaphore::importHandle(zx_handle_t handle, bool temporaryImport)

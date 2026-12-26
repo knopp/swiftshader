@@ -106,9 +106,11 @@ if(WIN32)
     )
 elseif(OHOS)
     list(APPEND VULKAN_SRC_FILES
+        SwSyncTimeline.hpp
         VkDeviceMemoryExternalOhos.cpp
         VkDeviceMemoryExternalOhos.hpp
         VkOhosNativeBuffer.hpp
+        VkSemaphoreExternalSyncFd.hpp
     )
 endif()
 

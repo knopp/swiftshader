@@ -31,31 +31,6 @@
 
 #include <cstring>
 
-#ifdef __OHOS__
-#	include <cstdio>
-#	include <cstdlib>
-#	include <fcntl.h>
-#	include <sys/ioctl.h>
-#	include <unistd.h>
-
-namespace {
-
-struct SwSyncCreateFenceData
-{
-	uint32_t value;
-	char name[32];
-	int32_t fence;
-};
-
-constexpr char kSwSyncPath[] = "/sys/kernel/debug/sync/sw_sync";
-constexpr unsigned int kSwSyncIocMagic = 'W';
-constexpr unsigned long kSwSyncIocCreateFence =
-    _IOWR(kSwSyncIocMagic, 0, SwSyncCreateFenceData);
-constexpr unsigned long kSwSyncIocInc = _IOW(kSwSyncIocMagic, 1, uint32_t);
-
-}  // namespace
-#endif
-
 namespace vk {
 
 Queue::Queue(Device *device, marl::Scheduler *scheduler, VkDeviceQueueCreateFlags flags)
@@ -79,17 +54,32 @@ Queue::~Queue()
 
 	garbageCollect();
 #ifdef __OHOS__
-	if(swSyncTimelineFd >= 0)
-	{
-		close(swSyncTimelineFd);
-		swSyncTimelineFd = -1;
-	}
+	ohosSwSyncTimeline.closeTimeline();
 #endif
 }
 
 VkResult Queue::submit(uint32_t submitCount, SubmitInfo *pSubmits, Fence *fence)
 {
 	garbageCollect();
+
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	// Attach unsignaled sync_file FDs before vkQueueSubmit returns so the caller
+	// can immediately export them via vkGetSemaphoreFdKHR while work runs async.
+	for(uint32_t i = 0; i < submitCount; i++)
+	{
+		const SubmitInfo &submitInfo = pSubmits[i];
+		for(uint32_t j = 0; j < submitInfo.signalSemaphoreCount; j++)
+		{
+			if(auto *sem = DynamicCast<BinarySemaphore>(submitInfo.pSignalSemaphores[j]))
+			{
+				if(sem->isSyncFdExportable())
+				{
+					sem->armSyncFdSignal();
+				}
+			}
+		}
+	}
+#endif
 
 	Task task;
 	task.submitCount = submitCount;
@@ -141,6 +131,26 @@ void Queue::submitQueue(const Task &task)
 				Cast(submitInfo.pCommandBuffers[j])->submit(executionState);
 			}
 		}
+
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+		bool needsSyncBeforeSignal = false;
+		for(uint32_t j = 0; j < submitInfo.signalSemaphoreCount; j++)
+		{
+			if(auto *sem = DynamicCast<BinarySemaphore>(submitInfo.pSignalSemaphores[j]))
+			{
+				if(sem->isSyncFdExportable())
+				{
+					needsSyncBeforeSignal = true;
+					break;
+				}
+			}
+		}
+		if(needsSyncBeforeSignal)
+		{
+			// Ensure all worker draw threads finish writing before signaling exported sync_file FDs.
+			renderer->synchronize();
+		}
+#endif
 
 		for(uint32_t j = 0; j < submitInfo.signalSemaphoreCount; j++)
 		{
@@ -284,20 +294,6 @@ VkResult Queue::present(const VkPresentInfoKHR *presentInfo)
 #endif
 
 #ifdef __OHOS__
-int Queue::ensureSwSyncTimeline()
-{
-	if(!swSyncOpenAttempted)
-	{
-		swSyncOpenAttempted = true;
-		const char *disableEnv = getenv("SWIFTSHADER_DISABLE_OHOS_SW_SYNC");
-		if(disableEnv == nullptr || disableEnv[0] == '\0' || disableEnv[0] == '0')
-		{
-			swSyncTimelineFd = open(kSwSyncPath, O_RDWR | O_CLOEXEC);
-		}
-	}
-	return swSyncTimelineFd;
-}
-
 void Queue::signalReleaseOHOS(const Task &task)
 {
 	for(VkSemaphore semHandle : task.waitSemaphores)
@@ -318,11 +314,7 @@ void Queue::signalReleaseOHOS(const Task &task)
 		task.releaseImage->prepareForExternalUseOHOS();
 	}
 
-	if(swSyncTimelineFd >= 0)
-	{
-		uint32_t inc = 1;
-		ioctl(swSyncTimelineFd, kSwSyncIocInc, &inc);
-	}
+	ohosSwSyncTimeline.increment(1);
 }
 
 VkResult Queue::signalReleaseImageOHOS(uint32_t waitSemaphoreCount,
@@ -332,29 +324,20 @@ VkResult Queue::signalReleaseImageOHOS(uint32_t waitSemaphoreCount,
 {
 	if(pNativeFenceFd != nullptr)
 	{
-		int timelineFd = ensureSwSyncTimeline();
-		if(timelineFd >= 0)
+		int fenceFd = ohosSwSyncTimeline.createFence("sw_vk");
+		if(fenceFd >= 0)
 		{
-			SwSyncCreateFenceData data = {};
-			data.value = swSyncTimelineSeq + 1;
-			std::snprintf(data.name, sizeof(data.name), "sw_vk_%u", data.value);
-			data.fence = -1;
-			if(ioctl(timelineFd, kSwSyncIocCreateFence, &data) == 0 && data.fence >= 0)
+			Task task;
+			task.type = Task::SIGNAL_RELEASE_OHOS;
+			task.releaseImage = image;
+			if(waitSemaphoreCount > 0 && pWaitSemaphores != nullptr)
 			{
-				swSyncTimelineSeq = data.value;
-
-				Task task;
-				task.type = Task::SIGNAL_RELEASE_OHOS;
-				task.releaseImage = image;
-				if(waitSemaphoreCount > 0 && pWaitSemaphores != nullptr)
-				{
-					task.waitSemaphores.assign(pWaitSemaphores, pWaitSemaphores + waitSemaphoreCount);
-				}
-				pending.put(task);
-
-				*pNativeFenceFd = data.fence;
-				return VK_SUCCESS;
+				task.waitSemaphores.assign(pWaitSemaphores, pWaitSemaphores + waitSemaphoreCount);
 			}
+			pending.put(task);
+
+			*pNativeFenceFd = fenceFd;
+			return VK_SUCCESS;
 		}
 	}
 

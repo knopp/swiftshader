@@ -19,6 +19,10 @@
 #include "Device/Renderer.hpp"
 #include "System/Synchronization.hpp"
 
+#ifdef __OHOS__
+#	include "SwSyncTimeline.hpp"
+#endif
+
 #include <thread>
 #include <vector>
 
@@ -98,7 +102,6 @@ private:
 	void submitQueue(const Task &task);
 #ifdef __OHOS__
 	void signalReleaseOHOS(const Task &task);
-	int ensureSwSyncTimeline();
 #endif
 
 	Device *device;
@@ -109,9 +112,7 @@ private:
 	// For VK_KHR_internally_synchronized_queues
 	std::unique_ptr<marl::mutex> internalMutex;
 #ifdef __OHOS__
-	int swSyncTimelineFd = -1;
-	bool swSyncOpenAttempted = false;
-	uint32_t swSyncTimelineSeq = 0;
+	SwSyncTimeline ohosSwSyncTimeline;
 #endif
 };
 

@@ -18,11 +18,17 @@
 #include "VkConfig.hpp"
 #include "VkObject.hpp"
 
+#include "marl/conditionvariable.h"
 #include "marl/event.h"
 #include "marl/mutex.h"
 #include "marl/tsa.h"
 
 #include "System/Synchronization.hpp"
+
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+#	include "SwSyncTimeline.hpp"
+#	include <deque>
+#endif
 
 #if VK_USE_PLATFORM_FUCHSIA
 #	include <zircon/types.h>
@@ -78,6 +84,16 @@ public:
 #if SWIFTSHADER_EXTERNAL_SEMAPHORE_OPAQUE_FD
 	VkResult importFd(int fd, bool temporaryImport);
 	VkResult exportFd(int *pFd);
+#endif
+
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	bool isSyncFdExportable() const
+	{
+		return (exportableHandleTypes & VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT) != 0;
+	}
+	void armSyncFdSignal();
+	VkResult importSyncFd(int fd);
+	VkResult exportSyncFd(int *pFd);
 #endif
 
 #if VK_USE_PLATFORM_FUCHSIA
@@ -180,6 +196,21 @@ private:
 	marl::Event internal;
 	External *external GUARDED_BY(mutex) = nullptr;
 	External *tempExternal GUARDED_BY(mutex) = nullptr;
+#if SWIFTSHADER_EXTERNAL_SEMAPHORE_SYNC_FD
+	struct PendingSyncSignal
+	{
+		int fenceFd = -1;
+		bool hasTimeline = false;
+		bool exported = false;
+		uint64_t seq = 0;
+	};
+	SwSyncTimeline syncFdTimeline GUARDED_BY(mutex);
+	std::deque<PendingSyncSignal> pendingSyncSignals GUARDED_BY(mutex);
+	int readySyncFd GUARDED_BY(mutex) = -1;
+	uint64_t nextSyncSignalSeq GUARDED_BY(mutex) = 0;
+	uint64_t completedSyncSignals GUARDED_BY(mutex) = 0;
+	marl::ConditionVariable syncFdDoneCv;
+#endif
 };
 
 static inline Semaphore *Cast(VkSemaphore object)
