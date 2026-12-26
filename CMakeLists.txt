@@ -31,6 +31,8 @@ endif()
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux")
     set(LINUX TRUE)
+elseif(CMAKE_SYSTEM_NAME MATCHES "OHOS")
+    set(OHOS TRUE)
 elseif(CMAKE_SYSTEM_NAME MATCHES "Android")
     set(ANDROID TRUE)
     set(CMAKE_CXX_FLAGS "-DANDROID_NDK_BUILD")
@@ -124,7 +126,7 @@ endif()
 # Install Gerrit commit hook
 ###########################################################
 
-if(IS_DIRECTORY ${CMAKE_SOURCE_DIR}/.git AND NOT EXISTS ${CMAKE_SOURCE_DIR}/.git/hooks/commit-msg)
+if(NOT OHOS AND IS_DIRECTORY ${CMAKE_SOURCE_DIR}/.git AND NOT EXISTS ${CMAKE_SOURCE_DIR}/.git/hooks/commit-msg)
     message(WARNING "
         .git/hooks/commit-msg was not found.
         Downloading from https://gerrit-review.googlesource.com/tools/hooks/commit-msg...
@@ -339,7 +341,7 @@ macro(set_shared_library_export_map TARGET DIR)
         if(NOT SWIFTSHADER_MSAN AND NOT SWIFTSHADER_ASAN AND NOT SWIFTSHADER_TSAN AND NOT SWIFTSHADER_UBSAN)
             set_property(TARGET ${TARGET} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-undefined,error")
         endif()
-    elseif(LINUX OR FUCHSIA)
+    elseif(LINUX OR FUCHSIA OR OHOS)
         # NOTE: The Fuchsia linker script is needed to export the vk_icdInitializeConnectToServiceCallback
         # entry point (a private implementation detail betwen the Fuchsia Vulkan loader and the ICD).
         if ((FUCHSIA) AND ("${TARGET}" STREQUAL "vk_swiftshader"))
@@ -360,7 +362,7 @@ macro(set_shared_library_export_map TARGET DIR)
         if(ARCH STREQUAL "mipsel" OR ARCH STREQUAL "mips64el")
           # MIPS supports sysv hash-style only.
           set_property(TARGET ${TARGET} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--hash-style=sysv")
-        elseif(LINUX)
+        elseif(LINUX OR OHOS)
           # Both hash-style are needed, because we want both gold and
           # GNU ld to be able to read our libraries.
           set_property(TARGET ${TARGET} APPEND_STRING PROPERTY LINK_FLAGS " -Wl,--hash-style=both")
@@ -516,6 +518,11 @@ else()
             # are spelled correctly and work as intended!
             "-Wno-unknown-warning-option"
         )
+        if(OHOS)
+            list(APPEND SWIFTSHADER_COMPILE_OPTIONS
+                "-Wno-unused-command-line-argument"  # ohos.toolchain.cmake passes --gcc-toolchain
+            )
+        endif()
     endif()
 
     if(ARCH STREQUAL "x86")
@@ -562,9 +569,14 @@ else()
         set_cpp_flag("-s" RELEASE)
     endif()
 
-    # For distribution it is more important to be slim than super optimized
-    set_cpp_flag("-Os" RELEASE)
-    set_cpp_flag("-Os" RELWITHDEBINFO)
+    if(OHOS)
+        set_cpp_flag("-O3" RELEASE)
+        set_cpp_flag("-O3" RELWITHDEBINFO)
+    else()
+        # For distribution it is more important to be slim than super optimized
+        set_cpp_flag("-Os" RELEASE)
+        set_cpp_flag("-Os" RELWITHDEBINFO)
+    endif()
 
     set_cpp_flag("-DNDEBUG" RELEASE)
     set_cpp_flag("-DNDEBUG" RELWITHDEBINFO)
@@ -785,6 +797,8 @@ elseif(LINUX)
         list(APPEND OS_LIBS "${D2D}")
         include_directories(${D2D_INCLUDE_DIR}/libdrm)
     endif()
+elseif(OHOS)
+    set(OS_LIBS dl pthread native_buffer)
 elseif(FUCHSIA)
     set(OS_LIBS zircon)
 elseif(APPLE)
@@ -854,6 +868,8 @@ elseif(APPLE)
     target_compile_definitions(vk_base INTERFACE "VK_USE_PLATFORM_METAL_EXT")
 elseif(FUCHSIA)
     target_compile_definitions(vk_base INTERFACE "VK_USE_PLATFORM_FUCHSIA")
+elseif(OHOS)
+    target_compile_definitions(vk_base INTERFACE "VK_USE_PLATFORM_OHOS")
 else()
     message(FATAL_ERROR "Platform does not support Vulkan yet")
 endif()

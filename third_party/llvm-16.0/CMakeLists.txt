@@ -1543,7 +1543,7 @@ set(LLVM_INCLUDE_DIR "")
 
 if(WIN32)
     list(APPEND LLVM_INCLUDE_DIR ${LLVM_CONFIG_DIR}/windows/include)
-elseif(LINUX)
+elseif(LINUX OR OHOS)
     list(APPEND LLVM_INCLUDE_DIR ${LLVM_CONFIG_DIR}/linux/include)
     list(APPEND LIBBACKTRACE_INCLUDE_DIR ${LIBBACKTRACE_CONFIG_DIR}/linux/include)
 elseif(APPLE)
@@ -1654,7 +1654,7 @@ target_compile_definitions(llvm
 )
 
 # Add required libraries for LLVM
-if(LINUX OR APPLE)
+if(LINUX OR APPLE OR OHOS)
     target_link_libraries(llvm dl)
 endif()
 
@@ -1685,7 +1685,7 @@ if(SWIFTSHADER_EMIT_COVERAGE)
             "__STDC_LIMIT_MACROS"
     )
 
-    if(LINUX OR APPLE)
+    if(LINUX OR APPLE OR OHOS)
         target_link_libraries(llvm-with-cov llvm pthread)
     endif()
 endif()

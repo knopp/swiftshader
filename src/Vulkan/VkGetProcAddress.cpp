@@ -26,6 +26,9 @@
 #	include <vulkan/vk_android_native_buffer.h>
 #	include <cerrno>
 #endif
+#ifdef __OHOS__
+#	include "VkOhosNativeBuffer.hpp"
+#endif
 
 namespace vk {
 
@@ -354,6 +357,13 @@ static const std::unordered_map<std::string, PFN_vkVoidFunction> deviceFunctionP
 	MAKE_VULKAN_DEVICE_ENTRY(vkGetSwapchainGrallocUsage2ANDROID),
 	MAKE_VULKAN_DEVICE_ENTRY(vkAcquireImageANDROID),
 	MAKE_VULKAN_DEVICE_ENTRY(vkQueueSignalReleaseImageANDROID),
+#endif
+#ifdef __OHOS__
+	MAKE_VULKAN_DEVICE_ENTRY(vkGetSwapchainGrallocUsageOHOS),
+	MAKE_VULKAN_DEVICE_ENTRY(vkAcquireImageOHOS),
+	MAKE_VULKAN_DEVICE_ENTRY(vkQueueSignalReleaseImageOHOS),
+	MAKE_VULKAN_DEVICE_ENTRY(vkSetNativeFenceFdOpenHarmony),
+	MAKE_VULKAN_DEVICE_ENTRY(vkGetNativeFenceFdOpenHarmony),
 #endif
 	// Vulkan 1.2 Entry point functions
 	MAKE_VULKAN_DEVICE_ENTRY(vkCreateRenderPass2),

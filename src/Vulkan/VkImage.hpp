@@ -23,6 +23,9 @@
 #ifdef __ANDROID__
 #	include <vulkan/vk_android_native_buffer.h>  // For VkSwapchainImageUsageFlagsANDROID and buffer_handle_t
 #endif
+#ifdef __OHOS__
+#	include "VkOhosNativeBuffer.hpp"
+#endif
 
 #include <unordered_set>
 
@@ -40,6 +43,13 @@ struct BackingMemory
 	VkSwapchainImageUsageFlagsANDROID androidUsage = 0;
 	VkNativeBufferANDROID nativeBufferInfo = {};
 };
+#elif defined(__OHOS__)
+struct BackingMemory
+{
+	bool externalMemory = false;
+	VkSwapchainImageUsageFlagsOHOS ohosUsage = 0;
+	VkNativeBufferOHOS nativeBufferInfo = {};
+};
 #endif
 
 class Image : public Object<Image, VkImage>
@@ -50,6 +60,8 @@ public:
 
 #ifdef __ANDROID__
 	VkResult prepareForExternalUseANDROID() const;
+#elif defined(__OHOS__)
+	VkResult prepareForExternalUseOHOS() const;
 #endif
 
 	static size_t ComputeRequiredAllocationSize(const VkImageCreateInfo *pCreateInfo);
@@ -110,7 +122,7 @@ public:
 	void contentsChanged(const VkImageSubresourceRange &subresourceRange, ContentsChangedContext contentsChangedContext = DIRECT_MEMORY_ACCESS);
 	const Image *getSampledImage(const vk::Format &imageViewFormat) const;
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 	void setBackingMemory(BackingMemory &bm)
 	{
 		backingMemory = bm;
@@ -162,7 +174,7 @@ private:
 	VkImageTiling tiling = VK_IMAGE_TILING_OPTIMAL;
 	VkImageUsageFlags usage = (VkImageUsageFlags)0;
 	Image *decompressedImage = nullptr;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 	BackingMemory backingMemory = {};
 #endif
 

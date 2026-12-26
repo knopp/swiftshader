@@ -81,6 +81,12 @@
 #include "marl/thread.h"
 #include "marl/tsa.h"
 
+#ifdef __OHOS__
+#	include "VkOhosNativeBuffer.hpp"
+#	include <poll.h>
+#	include <unistd.h>
+#endif
+
 #ifdef __ANDROID__
 #	include <unistd.h>
 
@@ -379,7 +385,9 @@ static const ExtensionProperties deviceExtensionProperties[] = {
 	// Only 1.1 core version of this is supported. The extension has additional requirements
 	//{{ VK_KHR_VARIABLE_POINTERS_EXTENSION_NAME, VK_KHR_VARIABLE_POINTERS_SPEC_VERSION }},
 	{ { VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME, VK_EXT_QUEUE_FAMILY_FOREIGN_SPEC_VERSION } },
-#ifndef __ANDROID__
+#if defined(__OHOS__)
+	{ { VK_OHOS_NATIVE_BUFFER_EXTENSION_NAME, VK_OHOS_NATIVE_BUFFER_SPEC_VERSION } },
+#elif !defined(__ANDROID__)
 	// We fully support the KHR_swapchain v70 additions, so just track the spec version.
 	{ { VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_SPEC_VERSION } },
 #else
@@ -2091,7 +2099,7 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImage(VkDevice device, const VkImageCreat
 
 	const VkBaseInStructure *extensionCreateInfo = reinterpret_cast<const VkBaseInStructure *>(pCreateInfo->pNext);
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 	vk::BackingMemory backmem;
 	bool swapchainImage = false;
 #endif
@@ -2121,6 +2129,22 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImage(VkDevice device, const VkImageCreat
 			break;
 		case VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_ANDROID:
 			// Do nothing. Should be handled by vk::Image::Create()
+			break;
+#endif
+#ifdef __OHOS__
+		case VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGE_CREATE_INFO_OHOS:
+			{
+				const VkSwapchainImageCreateInfoOHOS *swapImageCreateInfo = reinterpret_cast<const VkSwapchainImageCreateInfoOHOS *>(extensionCreateInfo);
+				backmem.ohosUsage = swapImageCreateInfo->usage;
+			}
+			break;
+		case VK_STRUCTURE_TYPE_NATIVE_BUFFER_OHOS:
+			{
+				const VkNativeBufferOHOS *nativeBufferInfo = reinterpret_cast<const VkNativeBufferOHOS *>(extensionCreateInfo);
+				backmem.nativeBufferInfo = *nativeBufferInfo;
+				backmem.nativeBufferInfo.pNext = nullptr;
+				swapchainImage = true;
+			}
 			break;
 #endif
 		case VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO:
@@ -2162,7 +2186,7 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImage(VkDevice device, const VkImageCreat
 
 	VkResult result = vk::Image::Create(pAllocator, pCreateInfo, pImage, vk::Cast(device));
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 	if(swapchainImage)
 	{
 		if(result != VK_SUCCESS)
@@ -2200,7 +2224,7 @@ VKAPI_ATTR void VKAPI_CALL vkDestroyImage(VkDevice device, VkImage image, const 
 	TRACE("(VkDevice device = %p, VkImage image = %p, const VkAllocationCallbacks* pAllocator = %p)",
 	      device, static_cast<void *>(image), pAllocator);
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__OHOS__)
 	vk::Image *img = vk::Cast(image);
 	if(img && img->hasExternalMemory())
 	{
@@ -4017,6 +4041,14 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceProperties2(VkPhysicalDevice physi
 			}
 			break;
 #endif
+#ifdef __OHOS__
+		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENTATION_PROPERTIES_OHOS:
+			{
+				auto *properties = reinterpret_cast<VkPhysicalDevicePresentationPropertiesOHOS *>(extensionProperties);
+				properties->sharedImage = VK_FALSE;
+			}
+			break;
+#endif
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_PROPERTIES_EXT:
 			{
 				auto *properties = reinterpret_cast<VkPhysicalDeviceLineRasterizationPropertiesEXT *>(extensionProperties);
@@ -5235,4 +5267,64 @@ VKAPI_ATTR VkResult VKAPI_CALL vkQueueSignalReleaseImageANDROID(VkQueue queue, u
 	return vk::Cast(image)->prepareForExternalUseANDROID();
 }
 #endif  // __ANDROID__
+
+#ifdef __OHOS__
+VKAPI_ATTR VkResult VKAPI_CALL vkGetSwapchainGrallocUsageOHOS(VkDevice device, VkFormat format, VkImageUsageFlags imageUsage, uint64_t *grallocUsage)
+{
+	TRACE("(VkDevice device = %p, VkFormat format = %d, VkImageUsageFlags imageUsage = %d, uint64_t* grallocUsage = %p)",
+	      device, format, imageUsage, grallocUsage);
+
+	if(grallocUsage != nullptr)
+	{
+		*grallocUsage = NATIVEBUFFER_USAGE_CPU_READ | NATIVEBUFFER_USAGE_CPU_WRITE | NATIVEBUFFER_USAGE_MEM_DMA;
+	}
+	return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkAcquireImageOHOS(VkDevice device, VkImage image, int32_t nativeFenceFd, VkSemaphore semaphore, VkFence fence)
+{
+	TRACE("(VkDevice device = %p, VkImage image = %p, int32_t nativeFenceFd = %d, VkSemaphore semaphore = %p, VkFence fence = %p)",
+	      device, static_cast<void *>(image), nativeFenceFd, static_cast<void *>(semaphore), static_cast<void *>(fence));
+
+	if(nativeFenceFd >= 0)
+	{
+		struct pollfd pfd = {};
+		pfd.fd = nativeFenceFd;
+		pfd.events = POLLIN;
+		poll(&pfd, 1, -1);
+		close(nativeFenceFd);
+	}
+
+	if(fence != VK_NULL_HANDLE)
+	{
+		vk::Cast(fence)->complete();
+	}
+
+	if(semaphore != VK_NULL_HANDLE)
+	{
+		vk::DynamicCast<vk::BinarySemaphore>(semaphore)->signal();
+	}
+
+	return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkQueueSignalReleaseImageOHOS(VkQueue queue, uint32_t waitSemaphoreCount, const VkSemaphore *pWaitSemaphores, VkImage image, int32_t *pNativeFenceFd)
+{
+	TRACE("(VkQueue queue = %p, uint32_t waitSemaphoreCount = %d, const VkSemaphore* pWaitSemaphores = %p, VkImage image = %p, int32_t* pNativeFenceFd = %p)",
+	      queue, waitSemaphoreCount, pWaitSemaphores, static_cast<void *>(image), pNativeFenceFd);
+
+	return vk::Cast(queue)->signalReleaseImageOHOS(
+	    waitSemaphoreCount, pWaitSemaphores, vk::Cast(image), pNativeFenceFd);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkSetNativeFenceFdOpenHarmony(VkDevice device, int32_t nativeFenceFd, VkSemaphore semaphore, VkFence fence)
+{
+	return vkAcquireImageOHOS(device, VkImage{ VK_NULL_HANDLE }, nativeFenceFd, semaphore, fence);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkGetNativeFenceFdOpenHarmony(VkQueue queue, uint32_t waitSemaphoreCount, const VkSemaphore *pWaitSemaphores, VkImage image, int32_t *pNativeFenceFd)
+{
+	return vkQueueSignalReleaseImageOHOS(queue, waitSemaphoreCount, pWaitSemaphores, image, pNativeFenceFd);
+}
+#endif  // __OHOS__
 }

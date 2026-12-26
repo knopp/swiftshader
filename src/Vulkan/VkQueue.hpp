@@ -20,6 +20,7 @@
 #include "System/Synchronization.hpp"
 
 #include <thread>
+#include <vector>
 
 namespace marl {
 class Scheduler;
@@ -36,6 +37,7 @@ namespace vk {
 
 class Device;
 class Fence;
+class Image;
 struct SubmitInfo;
 
 class Queue
@@ -56,6 +58,12 @@ public:
 #ifndef __ANDROID__
 	VkResult present(const VkPresentInfoKHR *presentInfo);
 #endif
+#ifdef __OHOS__
+	VkResult signalReleaseImageOHOS(uint32_t waitSemaphoreCount,
+	                                const VkSemaphore *pWaitSemaphores,
+	                                Image *image,
+	                                int32_t *pNativeFenceFd);
+#endif
 
 	void beginDebugUtilsLabel(const VkDebugUtilsLabelEXT *pLabelInfo);
 	void endDebugUtilsLabel();
@@ -69,11 +77,18 @@ private:
 		uint32_t submitCount = 0;
 		SubmitInfo *pSubmits = nullptr;
 		std::shared_ptr<sw::CountedEvent> events;
+#ifdef __OHOS__
+		Image *releaseImage = nullptr;
+		std::vector<VkSemaphore> waitSemaphores;
+#endif
 
 		enum Type
 		{
 			KILL_THREAD,
-			SUBMIT_QUEUE
+			SUBMIT_QUEUE,
+#ifdef __OHOS__
+			SIGNAL_RELEASE_OHOS,
+#endif
 		};
 		Type type = SUBMIT_QUEUE;
 	};
@@ -81,6 +96,10 @@ private:
 	void taskLoop(marl::Scheduler *scheduler);
 	void garbageCollect();
 	void submitQueue(const Task &task);
+#ifdef __OHOS__
+	void signalReleaseOHOS(const Task &task);
+	int ensureSwSyncTimeline();
+#endif
 
 	Device *device;
 	std::unique_ptr<sw::Renderer> renderer;
@@ -89,6 +108,11 @@ private:
 	std::thread queueThread;
 	// For VK_KHR_internally_synchronized_queues
 	std::unique_ptr<marl::mutex> internalMutex;
+#ifdef __OHOS__
+	int swSyncTimelineFd = -1;
+	bool swSyncOpenAttempted = false;
+	uint32_t swSyncTimelineSeq = 0;
+#endif
 };
 
 static inline Queue *Cast(VkQueue object)

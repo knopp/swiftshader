@@ -104,6 +104,10 @@ if(WIN32)
     list(APPEND VULKAN_SRC_FILES
         Vulkan.rc
     )
+elseif(OHOS)
+    list(APPEND VULKAN_SRC_FILES
+        VkOhosNativeBuffer.hpp
+    )
 endif()
 
 if(SWIFTSHADER_ENABLE_VULKAN_DEBUGGER)
@@ -132,12 +136,10 @@ if(SWIFTSHADER_ENABLE_VULKAN_DEBUGGER)
 endif()
 
 set(VULKAN_COMPILE_OPTIONS "")
-if(FUCHSIA)
-    # At the moment, the Fuchsia build uses unofficial VK_STRUCTURE_TYPE_XX
-    # constants that are defined as macros in <vulkan/fuchsia_extras.h>. When
-    # these appear in switch() cases, the compiler complains that the values
-    # are not part of the VkStructureType enum. Silence this warning, until
-    # the constants are upstreamed to the official Vulkan headers.
+if(FUCHSIA OR OHOS)
+    # At the moment, the Fuchsia and OHOS builds use unofficial VK_STRUCTURE_TYPE_XX
+    # constants that are defined as macros. When these appear in switch() cases,
+    # the compiler complains that the values are not part of the VkStructureType enum.
     list(APPEND VULKAN_COMPILE_OPTIONS "-Wno-switch")
 endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -148,9 +150,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 
 set(VULKAN_LINKER_FLAGS "")
-if(FUCHSIA)
-    # On Fuchsia, the Vulkan ICD is loaded into a process sandbox that doesn't
-    # have system libraries available, so ensure it does not depend on libc++.so.
+if(FUCHSIA OR OHOS)
+    # On Fuchsia and OHOS, the Vulkan ICD is loaded into processes that may not
+    # have libc++_shared available, so ensure it does not depend on libc++.so.
     list(APPEND VULKAN_LINKER_FLAGS "-static-libstdc++")
 endif()
 
@@ -176,11 +178,19 @@ target_compile_options(vk_swiftshader
         ${VULKAN_COMPILE_OPTIONS}
 )
 
-target_compile_definitions(vk_swiftshader
-    PRIVATE
-        "VK_EXPORT="
-        $<$<CONFIG:Debug>:"DEBUGGER_WAIT_DIALOG">
-)
+if(OHOS)
+    target_compile_definitions(vk_swiftshader
+        PRIVATE
+            "VK_EXPORT=__attribute__((visibility(\"default\")))"
+            $<$<CONFIG:Debug>:"DEBUGGER_WAIT_DIALOG">
+    )
+else()
+    target_compile_definitions(vk_swiftshader
+        PRIVATE
+            "VK_EXPORT="
+            $<$<CONFIG:Debug>:"DEBUGGER_WAIT_DIALOG">
+    )
+endif()
 
 target_link_options(vk_swiftshader
     PRIVATE
@@ -215,7 +225,7 @@ elseif(LINUX)
     set(VULKAN_API_LIBRARY_NAME "libvulkan.so.1")
 elseif(APPLE)
     set(VULKAN_API_LIBRARY_NAME "libvulkan.dylib")
-elseif(FUCHSIA)
+elseif(FUCHSIA OR OHOS)
     set(VULKAN_API_LIBRARY_NAME "libvulkan.so")
 else()
     message(FATAL_ERROR "Platform does not support Vulkan yet")

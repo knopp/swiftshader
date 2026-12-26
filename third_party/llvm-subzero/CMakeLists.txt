@@ -200,7 +200,7 @@ set(LLVM_SUBZERO_SRC_FILES
 
 if(WIN32)
     set(LLVM_SUBZERO_PLATFORM_INCLUDE_DIR "build/Windows/include")
-elseif(LINUX)
+elseif(LINUX OR OHOS)
     set(LLVM_SUBZERO_PLATFORM_INCLUDE_DIR "build/Linux/include")
 elseif(APPLE)
     set(LLVM_SUBZERO_PLATFORM_INCLUDE_DIR "build/MacOS/include")

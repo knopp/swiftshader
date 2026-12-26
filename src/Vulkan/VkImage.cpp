@@ -31,6 +31,11 @@
 #	include "VkDeviceMemoryExternalAndroid.hpp"
 #endif
 
+#ifdef __OHOS__
+#	include <algorithm>
+#	include <sys/mman.h>
+#endif
+
 #include <cstring>
 
 namespace {
@@ -154,6 +159,12 @@ VkFormat GetImageFormat(const VkImageCreateInfo *pCreateInfo)
 		case VK_STRUCTURE_TYPE_NATIVE_BUFFER_ANDROID:
 			break;
 		case VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGE_CREATE_INFO_ANDROID:
+			break;
+#endif
+#ifdef __OHOS__
+		case VK_STRUCTURE_TYPE_NATIVE_BUFFER_OHOS:
+			break;
+		case VK_STRUCTURE_TYPE_SWAPCHAIN_IMAGE_CREATE_INFO_OHOS:
 			break;
 #endif
 		// We support these extensions, but they don't affect the image format.
@@ -365,6 +376,60 @@ VkResult Image::prepareForExternalUseANDROID() const
 
 	AHardwareBuffer_unlock(ahb, /*fence=*/nullptr);
 	AHardwareBuffer_release(ahb);
+
+	return VK_SUCCESS;
+}
+
+VkDeviceMemory Image::getExternalMemory() const
+{
+	return backingMemory.externalMemory ? *deviceMemory : VkDeviceMemory{ VK_NULL_HANDLE };
+}
+#elif defined(__OHOS__)
+VkResult Image::prepareForExternalUseOHOS() const
+{
+	const BufferHandle *handle = backingMemory.nativeBufferInfo.handle;
+	if(!handle || deviceMemory == nullptr)
+	{
+		return VK_ERROR_OUT_OF_DATE_KHR;
+	}
+
+	VkExtent3D extent = getMipLevelExtent(VK_IMAGE_ASPECT_COLOR_BIT, 0);
+	int imageRowBytes = static_cast<int>(rowPitchBytes(VK_IMAGE_ASPECT_COLOR_BIT, 0));
+	int bufferRowBytes = handle->stride;
+	if(bufferRowBytes < imageRowBytes)
+	{
+		bufferRowBytes = imageRowBytes;
+	}
+
+	uint8_t *dstBuffer = static_cast<uint8_t *>(handle->virAddr);
+	bool didMmap = false;
+	if(dstBuffer == nullptr)
+	{
+		if(handle->fd < 0 || handle->size <= 0)
+		{
+			return VK_ERROR_OUT_OF_DATE_KHR;
+		}
+		void *mapped = mmap(nullptr, static_cast<size_t>(handle->size),
+		                    PROT_READ | PROT_WRITE, MAP_SHARED, handle->fd, 0);
+		if(mapped == MAP_FAILED)
+		{
+			return VK_ERROR_OUT_OF_DATE_KHR;
+		}
+		dstBuffer = static_cast<uint8_t *>(mapped);
+		didMmap = true;
+	}
+
+	const uint8_t *srcBuffer = static_cast<const uint8_t *>(deviceMemory->getOffsetPointer(0));
+	const uint32_t copyRows = std::min<uint32_t>(extent.height, handle->height > 0 ? static_cast<uint32_t>(handle->height) : extent.height);
+	for(uint32_t i = 0; i < copyRows; i++)
+	{
+		memcpy(dstBuffer + (i * bufferRowBytes), srcBuffer + (i * imageRowBytes), imageRowBytes);
+	}
+
+	if(didMmap)
+	{
+		munmap(dstBuffer, static_cast<size_t>(handle->size));
+	}
 
 	return VK_SUCCESS;
 }

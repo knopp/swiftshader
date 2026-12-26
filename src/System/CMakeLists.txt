@@ -44,7 +44,7 @@ set(SYSTEM_SRC_FILES
     Types.hpp
 )
 
-if(LINUX OR ANDROID)
+if(LINUX OR ANDROID OR OHOS)
     list(APPEND SYSTEM_SRC_FILES
         Linux/MemFd.cpp
         Linux/MemFd.hpp
